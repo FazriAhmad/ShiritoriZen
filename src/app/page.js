@@ -87,6 +87,15 @@ export default function ShiritoriGame() {
     }
   }, [roomId, mode]);
 
+  // Room creator (Player 1) menunggu di layar lobby sampai Player 2 join dan
+  // status room berubah jadi 'playing' lewat listener Firebase di atas — tanpa
+  // effect ini, gameState sudah tersinkron tapi layarnya tidak pernah pindah.
+  useEffect(() => {
+    if (mode === 'multiplayer' && screen === 'lobby' && gameState.status === 'playing') {
+      setScreen('game');
+    }
+  }, [mode, screen, gameState.status]);
+
   // Handle Game Over Screen for all modes
   useEffect(() => {
     if (gameState.status === 'gameover' && screen !== 'gameover') {
