@@ -179,6 +179,11 @@ export default function ShiritoriGame() {
     };
 
     set(ref(db, `rooms/${newRoomId}`), initialData);
+    // gameState awal masih default (status: 'playing') sampai listener Firebase di
+    // atas mengantarkan data room yang baru saja ditulis. Tanpa baris ini, efek
+    // lobby->game yang menunggu status 'playing' langsung salah tembak di sini
+    // juga karena membaca status default lama, melompati layar lobby sama sekali.
+    setGameState(initialData);
     setRoomId(newRoomId);
     setPlayerNum(1);
     setMode('multiplayer');
