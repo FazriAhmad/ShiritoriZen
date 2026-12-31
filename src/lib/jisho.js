@@ -19,7 +19,7 @@ export async function lookupWord(input, fetchFn = fetch) {
     const { data } = await response.json();
     const match = data.find((entry) => entry.japanese.some((j) => j.word === word || j.reading === word));
     if (!match) return { valid: false, reason: "Kata tidak ditemukan di kamus!" };
-    return { valid: true, meaning: match.senses[0]?.english_definitions.join(", ") ?? "" };
+    return { valid: true, meaning: (match.senses[0]?.english_definitions.join(", ") ?? "").slice(0, 200) };
   } catch (error) {
     console.error("Kamus gagal:", error.message);
     return { valid: false, unavailable: true, reason: "Kamus sedang tidak bisa dihubungi" };

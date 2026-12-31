@@ -23,3 +23,8 @@ export function pickWord(script, targetChar, history) {
   const choices = VOCABULARY[script].filter((e) => e.word[0] === targetChar && !used.has(e.word));
   return choices[Math.floor(Math.random() * choices.length)];
 }
+
+// Tanpa 0/O dan 1/I supaya kode mudah dibacakan ke teman.
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const randomRoomCode = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => CODE_CHARS[n % CODE_CHARS.length]).join("");

@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { db } from '@/lib/firebase';
-import { isInScript, nextChar, pickWord, usedWords } from '@/lib/shiritori';
-import { ref, set, onValue, update, push, child } from "firebase/database";
+import { db, signInPlayer } from '@/lib/firebase';
+import { isInScript, nextChar, pickWord, randomRoomCode, usedWords } from '@/lib/shiritori';
+import { ref, set, get, onValue, remove, update } from "firebase/database";
 import { BackgroundDecor } from '@/components/BackgroundDecor';
 import { MenuScreen } from '@/components/MenuScreen';
 import { LobbyScreen } from '@/components/LobbyScreen';
@@ -47,6 +47,7 @@ export default function ShiritoriGame() {
   const [isValidating, setIsValidating] = useState(false);
   const [notice, setNotice] = useState('');
   const [timerRestarts, setTimerRestarts] = useState(0);
+  const [isConnecting, setIsConnecting] = useState(false);
 
   const timerRef = useRef(null);
   const inputRef = useRef(null);
@@ -138,50 +139,80 @@ export default function ShiritoriGame() {
   };
 
   // --- Multiplayer Actions ---
-  const createRoom = () => {
-    const newRoomId = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const chars = script === 'hiragana' ? "あいうえおかきくけこ" : "アイウエオカキクケコ";
-    const initialChar = chars[Math.floor(Math.random() * chars.length)];
+  const createRoom = async () => {
+    if (isConnecting) return;
+    setIsConnecting(true);
+    try {
+      const uid = await signInPlayer();
+      const newRoomId = randomRoomCode();
+      const chars = script === 'hiragana' ? "あいうえおかきくけこ" : "アイウエオカキクケコ";
+      const initialChar = chars[Math.floor(Math.random() * chars.length)];
 
-    const initialData = {
-      currentPlayer: 1,
-      targetChar: initialChar,
-      lastWord: '-',
-      lastMeaning: 'Menunggu Player 2...',
-      scores: { p1: 0, p2: 0 },
-      chances: { p1: 5, p2: 5 },
-      history: [{ text: "Game Dimulai!", isSystem: true, id: Date.now() }],
-      status: 'waiting',
-      script: script
-    };
+      const initialData = {
+        p1: uid,
+        currentPlayer: 1,
+        targetChar: initialChar,
+        lastWord: '-',
+        lastMeaning: 'Menunggu Player 2...',
+        scores: { p1: 0, p2: 0 },
+        chances: { p1: 5, p2: 5 },
+        history: [{ text: "Game Dimulai!", isSystem: true, id: Date.now() }],
+        status: 'waiting',
+        script: script
+      };
 
-    set(ref(db, `rooms/${newRoomId}`), initialData);
-    // gameState awal masih default (status: 'playing') sampai listener Firebase di
-    // atas mengantarkan data room yang baru saja ditulis. Tanpa baris ini, efek
-    // lobby->game yang menunggu status 'playing' langsung salah tembak di sini
-    // juga karena membaca status default lama, melompati layar lobby sama sekali.
-    setGameState(initialData);
-    setRoomId(newRoomId);
-    setPlayerNum(1);
-    setMode('multiplayer');
-    setScreen('lobby');
+      await set(ref(db, `rooms/${newRoomId}`), initialData);
+      // gameState awal masih default (status: 'playing') sampai listener Firebase di
+      // atas mengantarkan data room yang baru saja ditulis. Tanpa baris ini, efek
+      // lobby->game yang menunggu status 'playing' langsung salah tembak di sini
+      // juga karena membaca status default lama, melompati layar lobby sama sekali.
+      setGameState(initialData);
+      setRoomId(newRoomId);
+      setPlayerNum(1);
+      setMode('multiplayer');
+      setScreen('lobby');
+    } catch (e) {
+      alert("Room gagal dibuat. Periksa koneksimu lalu coba lagi.");
+    } finally {
+      setIsConnecting(false);
+    }
   };
 
-  const joinRoom = (id) => {
-    const targetId = id.toUpperCase();
-    onValue(ref(db, `rooms/${targetId}`), (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        update(ref(db, `rooms/${targetId}`), { status: 'playing' });
-        setRoomId(targetId);
-        setPlayerNum(2);
-        setMode('multiplayer');
-        setScript(data.script);
-        setScreen('game');
-      } else {
-        alert("Room tidak ditemukan!");
-      }
-    }, { onlyOnce: true });
+  const joinRoom = async (id) => {
+    const targetId = id.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(targetId)) return alert("Kode room terdiri dari 6 huruf atau angka.");
+    if (isConnecting) return;
+    setIsConnecting(true);
+    try {
+      const uid = await signInPlayer();
+      const roomRef = ref(db, `rooms/${targetId}`);
+      // Aturan database menolak pembacaan room yang sudah terisi dua pemain.
+      const data = (await get(roomRef)).val();
+      if (!data) return alert("Room tidak ditemukan!");
+      if (data.status !== 'waiting' || data.p2) return alert("Room sudah penuh atau permainannya sudah selesai.");
+      await update(roomRef, { p2: uid, status: 'playing' });
+      setGameState({ ...data, p2: uid, status: 'playing' });
+      setRoomId(targetId);
+      setPlayerNum(2);
+      setMode('multiplayer');
+      setScript(data.script);
+      setScreen('game');
+    } catch (e) {
+      alert(/permission/i.test(e.message) ? "Room sudah penuh atau tidak bisa dimasuki." : "Gagal terhubung. Periksa koneksimu lalu coba lagi.");
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const cancelLobby = () => {
+    remove(ref(db, `rooms/${roomId}`)).catch(() => {});
+    handleBackToMenu();
+  };
+
+  const updateRoom = (updates) => {
+    update(ref(db, `rooms/${roomId}`), updates).catch(() => {
+      setNotice("Langkah terakhir gagal disimpan ke room. Coba lagi.");
+    });
   };
 
   const handleRestart = () => {
@@ -203,7 +234,7 @@ export default function ShiritoriGame() {
     };
 
     if (mode === 'multiplayer' && roomId) {
-      set(ref(db, `rooms/${roomId}`), initialData);
+      updateRoom(initialData);
     } else {
       setGameState(initialData);
     }
@@ -330,7 +361,7 @@ export default function ShiritoriGame() {
     }
 
     if (mode === 'multiplayer') {
-      update(ref(db, `rooms/${roomId}`), updates);
+      updateRoom(updates);
     } else {
       setGameState(prev => ({ ...prev, ...updates }));
     }
@@ -402,7 +433,7 @@ export default function ShiritoriGame() {
     }
 
     if (mode === 'multiplayer') {
-      update(ref(db, `rooms/${roomId}`), updates);
+      updateRoom(updates);
     } else {
       setGameState(prev => ({ ...prev, ...updates }));
     }
@@ -436,7 +467,7 @@ export default function ShiritoriGame() {
     };
 
     if (mode === 'multiplayer') {
-      update(ref(db, `rooms/${roomId}`), updates);
+      updateRoom(updates);
     } else {
       setGameState(prev => ({ ...prev, ...updates }));
       setScreen('gameover');
@@ -459,13 +490,14 @@ export default function ShiritoriGame() {
                 roomIdInput={roomId}
                 onRoomIdChange={setRoomId}
                 onJoinRoom={() => joinRoom(roomId)}
+                isConnecting={isConnecting}
               />
             </motion.div>
           )}
 
           {screen === 'lobby' && (
             <motion.div key="lobby" {...fadeScale}>
-              <LobbyScreen roomId={roomId} onCancel={() => setScreen('splash')} />
+              <LobbyScreen roomId={roomId} onCancel={cancelLobby} />
             </motion.div>
           )}
 

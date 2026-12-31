@@ -1,6 +1,7 @@
 // src/lib/firebase.js
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getDatabase } from "firebase/database";
+import { browserSessionPersistence, initializeAuth, signInAnonymously } from "firebase/auth";
 import { getAnalytics, isSupported } from "firebase/analytics";
 
 const firebaseConfig = {
@@ -26,4 +27,12 @@ if (typeof window !== "undefined") {
   });
 }
 
-export { db };
+// Identitas tanpa akun, berlaku per tab, supaya aturan database bisa membedakan pemain.
+let auth;
+async function signInPlayer() {
+  auth ??= initializeAuth(app, { persistence: browserSessionPersistence });
+  await auth.authStateReady();
+  return (auth.currentUser ?? (await signInAnonymously(auth)).user).uid;
+}
+
+export { db, signInPlayer };

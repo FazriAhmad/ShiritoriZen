@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { Cpu, Users, Sparkles, Languages } from "lucide-react";
 
-export function MenuScreen({ script, setScript, onStartAI, onCreateRoom, roomIdInput, onRoomIdChange, onJoinRoom }) {
+export function MenuScreen({ script, setScript, onStartAI, onCreateRoom, roomIdInput, onRoomIdChange, onJoinRoom, isConnecting }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -68,7 +68,7 @@ export function MenuScreen({ script, setScript, onStartAI, onCreateRoom, roomIdI
 
         <div className="space-y-3">
           <ModeButton icon={<Cpu className="h-5 w-5" />} label="VS Komputer" sub="Main solo melawan AI" color="violet" onClick={onStartAI} />
-          <ModeButton icon={<Users className="h-5 w-5" />} label="Buat Room Online" sub="Kode 6 karakter, undang teman" color="rose" onClick={onCreateRoom} />
+          <ModeButton icon={<Users className="h-5 w-5" />} label="Buat Room Online" sub="Kode 6 karakter, undang teman" color="rose" onClick={onCreateRoom} disabled={isConnecting} />
         </div>
 
         <div className="my-6 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-widest text-white/30">
@@ -88,7 +88,8 @@ export function MenuScreen({ script, setScript, onStartAI, onCreateRoom, roomIdI
           />
           <button
             onClick={onJoinRoom}
-            className="rounded-lg bg-gradient-to-br from-amber-500 to-rose-500 px-5 py-2.5 font-semibold text-white transition-opacity hover:opacity-90"
+            disabled={isConnecting}
+            className="rounded-lg bg-gradient-to-br from-amber-500 to-rose-500 px-5 py-2.5 font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             Gabung
           </button>
@@ -125,7 +126,7 @@ function ScriptButton({ active, onClick, label, sub }) {
   );
 }
 
-function ModeButton({ icon, label, sub, color, onClick }) {
+function ModeButton({ icon, label, sub, color, onClick, disabled }) {
   const colorClasses =
     color === "violet"
       ? "from-violet-500/15 to-fuchsia-500/10 hover:border-violet-400/50 hover:from-violet-500/25"
@@ -135,7 +136,8 @@ function ModeButton({ icon, label, sub, color, onClick }) {
       whileHover={{ scale: 1.01 }}
       whileTap={{ scale: 0.99 }}
       onClick={onClick}
-      className={`group relative flex w-full items-center gap-4 rounded-xl border border-white/10 bg-gradient-to-br p-4 text-left transition-all ${colorClasses}`}
+      disabled={disabled}
+      className={`group relative flex w-full items-center gap-4 rounded-xl border border-white/10 bg-gradient-to-br p-4 text-left transition-all disabled:opacity-40 ${colorClasses}`}
     >
       <div
         className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow-md ${
