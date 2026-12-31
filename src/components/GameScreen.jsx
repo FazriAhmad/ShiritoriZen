@@ -16,6 +16,7 @@ export function GameScreen({
   isError,
   isSuccess,
   isValidating,
+  notice,
   inputRef,
   onSubmit,
   onQuit,
@@ -101,6 +102,11 @@ export function GameScreen({
                 isMyTurn ? "border-white/15 placeholder:text-white/30 focus:border-amber-400/70" : "border-white/5 placeholder:text-white/20"
               }`}
             />
+            {notice && (
+              <p role="alert" className="text-center text-sm text-amber-300">
+                {notice}
+              </p>
+            )}
             <button
               type="submit"
               disabled={!isMyTurn || isValidating || !inputValue.trim()}

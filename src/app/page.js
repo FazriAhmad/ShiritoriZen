@@ -3,39 +3,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { db } from '@/lib/firebase';
+import { isInScript, nextChar, pickWord, usedWords } from '@/lib/shiritori';
 import { ref, set, onValue, update, push, child } from "firebase/database";
 import { BackgroundDecor } from '@/components/BackgroundDecor';
 import { MenuScreen } from '@/components/MenuScreen';
 import { LobbyScreen } from '@/components/LobbyScreen';
 import { GameScreen } from '@/components/GameScreen';
 import { GameOverScreen } from '@/components/GameOverScreen';
-
-// --- Expanded Vocabulary for AI ---
-const INITIAL_VOCABULARY = {
-  hiragana: [
-    { word: "あさ", meaning: "Pagi" }, { word: "いか", meaning: "Cumi-cumi" }, { word: "うみ", meaning: "Laut" },
-    { word: "えき", meaning: "Stasiun" }, { word: "おか", meaning: "Bukit" }, { word: "かさ", meaning: "Payung" },
-    { word: "きく", meaning: "Mendengar" }, { word: "くも", meaning: "Awan" }, { word: "けむり", meaning: "Asap" },
-    { word: "こころ", meaning: "Hati" }, { word: "さかな", meaning: "Ikan" }, { word: "しお", meaning: "Garam" },
-    { word: "すいか", meaning: "Semangka" }, { word: "せかい", meaning: "Dunia" }, { word: "そら", meaning: "Langit" },
-    { word: "たこ", meaning: "Gurita" }, { word: "ちかい", meaning: "Dekat" }, { word: "つくえ", meaning: "Meja" },
-    { word: "てがみ", meaning: "Surat" }, { word: "とり", meaning: "Burung" }, { word: "なつ", meaning: "Musim Panas" },
-    { word: "にわ", meaning: "Taman" }, { word: "ぬの", meaning: "Kain" }, { word: "ねこ", meaning: "Kucing" },
-    { word: "のり", meaning: "Rumput Laut" }, { word: "はな", meaning: "Bunga" }, { word: "ひかり", meaning: "Cahaya" },
-    { word: "ふね", meaning: "Kapal" }, { word: "へや", meaning: "Kamar" }, { word: "ほし", meaning: "Bintang" },
-    { word: "まつ", meaning: "Menunggu" }, { word: "みみ", meaning: "Telinga" }, { word: "むし", meaning: "Serangga" },
-    { word: "めがね", meaning: "Kacamata" }, { word: "もしもし", meaning: "Halo (Telepon)" }, { word: "やま", meaning: "Gunung" },
-    { word: "ゆき", meaning: "Salju" }, { word: "よる", meaning: "Malam" }, { word: "らいおん", meaning: "Singa" },
-    { word: "りんご", meaning: "Apel" }, { word: "るり", meaning: "Permata Biru" }, { word: "れもん", meaning: "Lemon" },
-    { word: "ろうそく", meaning: "Lilin" }, { word: "わに", meaning: "Buaya" }
-  ],
-  katakana: [
-    { word: "アイス", meaning: "Es Krim" }, { word: "カメラ", meaning: "Kamera" }, { word: "スキー", meaning: "Ski" },
-    { word: "テレビ", meaning: "TV" }, { word: "ノート", meaning: "Buku Catatan" }, { word: "ハム", meaning: "Daging Ham" },
-    { word: "マイク", meaning: "Mikrofon" }, { word: "ラジオ", meaning: "Radio" }, { word: "ペン", meaning: "Pena" },
-    { word: "ドア", meaning: "Pintu" }, { word: "バス", meaning: "Bus" }, { word: "コップ", meaning: "Gelas" }
-  ]
-};
 
 const fadeScale = {
   initial: { opacity: 0, y: 12 },
@@ -71,6 +45,8 @@ export default function ShiritoriGame() {
   const [isError, setIsError] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [timerRestarts, setTimerRestarts] = useState(0);
 
   const timerRef = useRef(null);
   const inputRef = useRef(null);
@@ -123,8 +99,9 @@ export default function ShiritoriGame() {
   // --- Timer Control ---
   useEffect(() => {
     if (screen === 'game') {
-      // Timer hanya jalan jika game sudah dimulai dengan kata pertama (lastWord bukan '-')
-      if (gameState.lastWord !== '-') {
+      // Timer menunggu kata pertama (lastWord bukan '-'), kecuali giliran komputer:
+      // kalau kata pertama pemain salah, komputer tetap harus jalan.
+      if (gameState.lastWord !== '-' || (mode === 'ai' && gameState.currentPlayer === 2)) {
         startTimer();
       } else {
         setTimeLeft(45); // Reset ke 45 saat menunggu kata pertama
@@ -132,7 +109,7 @@ export default function ShiritoriGame() {
       }
     }
     return () => clearInterval(timerRef.current);
-  }, [screen, gameState.currentPlayer, gameState.lastWord]);
+  }, [screen, gameState.currentPlayer, gameState.lastWord, timerRestarts]);
 
   const startTimer = () => {
     setTimeLeft(45);
@@ -141,7 +118,7 @@ export default function ShiritoriGame() {
     // Hanya Player aktif yang menjalankan timer untuk memicu penalty
     // Di multiplayer, player yang aktif bertanggung jawab atas timernya sendiri
     if (mode === 'ai' && gameState.currentPlayer === 2) {
-      setTimeout(aiTurn, 1000);
+      timerRef.current = setTimeout(aiTurn, 1000);
     } else {
       timerRef.current = setInterval(() => {
         setTimeLeft((prev) => {
@@ -332,6 +309,7 @@ export default function ShiritoriGame() {
 
   // --- Game Logic ---
   const handlePenalty = (reason) => {
+    setNotice('');
     const p = gameState.currentPlayer;
     const newChances = { ...gameState.chances };
     newChances[`p${p}`] -= 1;
@@ -364,11 +342,15 @@ export default function ShiritoriGame() {
     const word = inputValue.trim();
     if (!word) return;
 
+    if (!isInScript(word, script)) return setNotice(`Tulis dengan huruf ${script}. Nyawamu tidak berkurang.`);
+
     // Offline checks
     if (word[0] !== gameState.targetChar) return showError(`Harus diawali '${gameState.targetChar}'!`);
-    if (gameState.history.some(h => h.text.includes(word))) return showError("Kata sudah dipakai!");
+    if (usedWords(gameState.history).has(word)) return showError("Kata sudah dipakai!");
 
     setIsValidating(true);
+    setNotice('');
+    clearInterval(timerRef.current); // waktu menunggu kamus tidak dihitung
     try {
       const res = await fetch(`/api/validate?word=${encodeURIComponent(word)}`);
       const data = await res.json();
@@ -376,14 +358,22 @@ export default function ShiritoriGame() {
       if (data.valid) {
         executeMove(word, data.meaning, playerNum);
         setInputValue('');
+      } else if (data.unavailable) {
+        retryLater();
       } else {
         showError(data.reason || "Kata tidak valid!");
       }
     } catch (e) {
-      showError("Koneksi gagal!");
+      retryLater();
     } finally {
       setIsValidating(false);
     }
+  };
+
+  // Kamus atau koneksi gagal bukan salah pemain: nyawa tetap, kata tetap, waktu diulang.
+  const retryLater = () => {
+    setNotice("Kamus sedang tidak bisa dihubungi. Nyawamu tidak berkurang, coba kirim lagi.");
+    setTimerRestarts(n => n + 1);
   };
 
   const showError = (msg) => {
@@ -394,8 +384,7 @@ export default function ShiritoriGame() {
   };
 
   const executeMove = (word, meaning, pNum) => {
-    let lastChar = word[word.length - 1];
-    if (lastChar === 'ー' && word.length > 1) lastChar = word[word.length - 2];
+    const lastChar = nextChar(word);
 
     const updates = {
       lastWord: word,
@@ -427,17 +416,7 @@ export default function ShiritoriGame() {
   const aiTurn = () => {
     if (gameState.status === 'gameover') return;
 
-    // Cari kata yang belum pernah dipakai di history
-    const list = INITIAL_VOCABULARY[script];
-    const usedWords = gameState.history.map(h => {
-      const match = h.text.match(/P\d: (.*?) \(/);
-      return match ? match[1] : null;
-    });
-
-    const choice = list.find(e =>
-      e.word[0] === gameState.targetChar &&
-      !usedWords.includes(e.word)
-    );
+    const choice = pickWord(script, gameState.targetChar, gameState.history);
 
     if (choice) {
       executeMove(choice.word, choice.meaning, 2);
@@ -448,6 +427,7 @@ export default function ShiritoriGame() {
 
   const handleQuit = () => {
     if (!window.confirm("Apakah Anda yakin ingin menyerah?")) return;
+    setNotice('');
 
     const updates = {
       status: 'gameover',
@@ -502,6 +482,7 @@ export default function ShiritoriGame() {
                 isError={isError}
                 isSuccess={isSuccess}
                 isValidating={isValidating}
+                notice={notice}
                 inputRef={inputRef}
                 onSubmit={handleUserSubmit}
                 onQuit={handleQuit}
